@@ -221,3 +221,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Generated media and model cache
+work/
+outputs/
+models/
+*.mp4
+*.wav
+*.mp3
+*.srt
