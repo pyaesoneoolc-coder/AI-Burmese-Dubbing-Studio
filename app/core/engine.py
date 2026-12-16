@@ -83,19 +83,32 @@ def diarize_segments(audio_path: Path, segments: list[dict[str, Any]], hf_token:
     return segments
 
 def separate_music(audio_path: Path, output_dir: Path) -> Path | None:
+    prepared = output_dir / f"{audio_path.stem}_stereo_44100.wav"
+    prepared.parent.mkdir(parents=True, exist_ok=True)
     try:
+        run_cmd(["ffmpeg", "-y", "-i", str(audio_path), "-ac", "2", "-ar", "44100",
+                 "-c:a", "pcm_s16le", str(prepared)])
         run_cmd(["python", "-m", "demucs", "--two-stems=vocals", "-n", "htdemucs",
-                 "-o", str(output_dir), str(audio_path)])
+                 "-o", str(output_dir), str(prepared)])
     except Exception:
         return None
-    stem = output_dir / "htdemucs" / audio_path.stem / "no_vocals.wav"
+    stem = output_dir / "htdemucs" / prepared.stem / "no_vocals.wav"
     return stem if stem.exists() else None
 
 def synthesize_burmese(text: str, destination: Path, voice: str = "shoon") -> Path:
     from huggingface_hub import snapshot_download
     import sys
     destination.parent.mkdir(parents=True, exist_ok=True)
-    model_dir = Path(snapshot_download(repo_id=TTS_REPO))
+    model_dir = Path(snapshot_download(
+        repo_id=TTS_REPO,
+        allow_patterns=["frontend/**", f"onnx/{voice}/**", "config.json", "synthesize.py", "requirements.txt"]
+    ))
+    requirements_file = model_dir / "requirements.txt"
+    stamp = Path.home() / ".ai_burmese_dubbing" / "nara_deps_installed"
+    if requirements_file.exists() and not stamp.exists():
+        run_cmd([sys.executable, "-m", "pip", "install", "-r", str(requirements_file)])
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.write_text("installed", encoding="utf-8")
     script = model_dir / "synthesize.py"
     if not script.exists():
         raise RuntimeError(f"Nara Mini synthesize.py not found in model folder: {model_dir}")
