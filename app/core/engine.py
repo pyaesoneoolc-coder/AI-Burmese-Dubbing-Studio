@@ -9,7 +9,7 @@ import soundfile as sf
 from scipy.signal import resample
 
 TRANSLATION_MODEL = os.getenv("TRANSLATION_MODEL", "Ko-Yin-Maung/mig-mt-2.5b-eng-mya")
-TTS_MODEL = os.getenv("TTS_MODEL", "facebook/mms-tts-mya")
+TTS_REPO = os.getenv("TTS_REPO", "YeeNyunn/nara-mini-v1")
 
 def run_cmd(command: list[str]) -> None:
     result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -39,18 +39,30 @@ def transcribe(audio_path: Path, model_size: str = "small", language: str = "aut
     return [{"start": float(s.start), "end": float(s.end), "text": (s.text or "").strip(),
              "speaker": "SPEAKER_00", "translation": ""} for s in segments if (s.text or "").strip()]
 
-def translate_segments(segments: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
+def translate_segments(segments: list[dict[str, Any]], source_language: str = "en") -> list[dict[str, Any]]:
     import torch
-    tokenizer = AutoTokenizer.from_pretrained(TRANSLATION_MODEL)
-    model = AutoModelForSeq2SeqLM.from_pretrained(TRANSLATION_MODEL)
+    from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
+    if source_language == "zh":
+        # NLLB supports Chinese -> Burmese, but its model card is CC-BY-NC 4.0.
+        model_id = "facebook/nllb-200-distilled-600M"
+        tokenizer = AutoTokenizer.from_pretrained(model_id, src_lang="zho_Hans")
+        model = AutoModelForSeq2SeqLM.from_pretrained(model_id)
+        target_id = tokenizer.convert_tokens_to_ids("mya_Mymr")
+    else:
+        model_id = TRANSLATION_MODEL
+        tokenizer = AutoTokenizer.from_pretrained(model_id)
+        model = AutoModelForSeq2SeqLM.from_pretrained(model_id)
+        target_id = None
     model.eval()
     for item in segments:
         text = item["text"].strip()
         if text:
             inputs = tokenizer(text, return_tensors="pt", truncation=True, max_length=512)
             with torch.no_grad():
-                tokens = model.generate(**inputs, max_new_tokens=160, num_beams=4)
+                kwargs = {"max_new_tokens": 160, "num_beams": 4}
+                if target_id is not None:
+                    kwargs["forced_bos_token_id"] = target_id
+                tokens = model.generate(**inputs, **kwargs)
             item["translation"] = tokenizer.decode(tokens[0], skip_special_tokens=True).strip()
     return segments
 
@@ -79,16 +91,17 @@ def separate_music(audio_path: Path, output_dir: Path) -> Path | None:
     stem = output_dir / "htdemucs" / audio_path.stem / "no_vocals.wav"
     return stem if stem.exists() else None
 
-def synthesize_burmese(text: str, destination: Path) -> Path:
-    import torch
-    from transformers import AutoTokenizer, VitsModel
-    tokenizer = AutoTokenizer.from_pretrained(TTS_MODEL)
-    model = VitsModel.from_pretrained(TTS_MODEL)
-    model.eval()
-    with torch.no_grad():
-        waveform = model(**tokenizer(text, return_tensors="pt")).waveform.squeeze().cpu().numpy()
+def synthesize_burmese(text: str, destination: Path, voice: str = "shoon") -> Path:
+    from huggingface_hub import snapshot_download
+    import sys
     destination.parent.mkdir(parents=True, exist_ok=True)
-    sf.write(destination, waveform, int(model.config.sampling_rate))
+    model_dir = Path(snapshot_download(repo_id=TTS_REPO))
+    script = model_dir / "synthesize.py"
+    if not script.exists():
+        raise RuntimeError(f"Nara Mini synthesize.py not found in model folder: {model_dir}")
+    run_cmd([sys.executable, str(script), "--voice", voice, "--text", text, "--output", str(destination)])
+    if not destination.exists():
+        raise RuntimeError("Nara Mini did not create the requested WAV file.")
     return destination
 
 def _fit_audio(samples: np.ndarray, target_samples: int) -> np.ndarray:
@@ -100,7 +113,7 @@ def _fit_audio(samples: np.ndarray, target_samples: int) -> np.ndarray:
         samples = np.pad(samples, (0, target_samples - len(samples)))
     return samples[:target_samples].astype(np.float32)
 
-def build_dub_track(segments: list[dict[str, Any]], output: Path, duration: float, voice_dir: Path) -> Path:
+def build_dub_track(segments: list[dict[str, Any]], output: Path, duration: float, voice_dir: Path, voice: str = "shoon") -> Path:
     sample_rate = 22050
     total = int(duration * sample_rate)
     mix = np.zeros(total, dtype=np.float32)
@@ -109,7 +122,7 @@ def build_dub_track(segments: list[dict[str, Any]], output: Path, duration: floa
         text = (seg.get("translation") or "").strip()
         if not text:
             continue
-        wav = synthesize_burmese(text, voice_dir / f"line_{index:04d}.wav")
+        wav = synthesize_burmese(text, voice_dir / f"line_{index:04d}.wav", voice)
         data, sr = sf.read(wav, dtype="float32")
         if data.ndim > 1:
             data = data.mean(axis=1)
