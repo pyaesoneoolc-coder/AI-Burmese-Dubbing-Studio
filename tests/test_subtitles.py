@@ -18,3 +18,10 @@ def test_invalid_timestamp():
     sample = "1\n00:00:01 --> 00:00:03\nစာတန်း\n"
     ok, _ = validate_srt(sample)
     assert not ok
+
+
+def test_multiple_cues():
+    sample = '1\\n00:00:01,000 --> 00:00:02,000\\nတစ်\\n\\n2\\n00:00:02,000 --> 00:00:03,000\\nနှစ်\\n'
+    ok, message = validate_srt(sample)
+    assert ok
+    assert '2 subtitle cue' in message
