@@ -19,7 +19,7 @@ with st.sidebar:
     st.header("Settings")
     asr_model = st.selectbox("Speech recognition model", ["tiny", "base", "small", "medium"], index=2)
     language = st.selectbox("Source language", ["auto", "en", "zh"], index=0)
-    voice = st.selectbox("Burmese voice", ["shoon", "thazin", "ko_banyar", "htet_myat"], index=0)
+    voice = st.selectbox("Burmese voice", ["shoon", "thazin", "ko-banyar", "htet-myat"], index=0)
     font_name = st.text_input("Myanmar font", "Myanmar Text")
     font_size = st.slider("Subtitle size", 18, 44, 26)
     use_music = st.checkbox("Try to preserve instrumental music (Demucs)", value=False)
