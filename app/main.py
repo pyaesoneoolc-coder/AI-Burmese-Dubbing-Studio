@@ -7,7 +7,7 @@ from app.core.engine import (build_dub_track, diarize_segments, download_youtube
 st.set_page_config(page_title="AI Burmese Dubbing Studio", page_icon="🎙️", layout="wide")
 st.title("🎙️ AI Burmese Dubbing Studio")
 st.caption("Local-first video transcription, Burmese translation, dubbing and hard subtitles")
-st.warning("The default Burmese MMS TTS model is CC-BY-NC 4.0 (non-commercial). Do not use its generated audio in monetized/commercial work unless you have separately confirmed your rights.")
+st.info("Burmese TTS uses Nara Mini v1 (Apache 2.0). Chinese-to-Burmese translation uses NLLB (CC-BY-NC 4.0); do not use that translation model for commercial work. English-to-Burmese uses a separate Apache-licensed model.")
 work = Path("work").resolve()
 for name in ("audio", "voices", "exports", "separation"):
     (work / name).mkdir(parents=True, exist_ok=True)
@@ -19,6 +19,7 @@ with st.sidebar:
     st.header("Settings")
     asr_model = st.selectbox("Speech recognition model", ["tiny", "base", "small", "medium"], index=2)
     language = st.selectbox("Source language", ["auto", "en", "zh"], index=0)
+    voice = st.selectbox("Burmese voice", ["shoon", "thazin", "ko_banyar", "htet_myat"], index=0)
     font_name = st.text_input("Myanmar font", "Myanmar Text")
     font_size = st.slider("Subtitle size", 18, 44, 26)
     use_music = st.checkbox("Try to preserve instrumental music (Demucs)", value=False)
@@ -70,7 +71,7 @@ if st.session_state.segments:
     if st.button("Translate into Burmese"):
         try:
             with st.spinner("Loading translation model and translating..."):
-                st.session_state.segments = translate_segments(st.session_state.segments)
+                st.session_state.segments = translate_segments(st.session_state.segments, language if language != "auto" else "en")
             st.success("Translation complete. Review every line.")
         except Exception as exc:
             st.error(f"Translation failed: {exc}")
@@ -88,7 +89,7 @@ if st.session_state.segments:
             st.error(f"Speaker detection unavailable: {exc}")
 
     st.subheader("5. Generate Burmese voice")
-    st.caption("Baseline uses one synthetic Burmese voice; speaker-specific voice cloning is not included.")
+    st.caption("Choose one of four preset Burmese voices. Speaker-specific automatic voice assignment is not included yet.")
     if st.button("Generate Burmese voice track"):
         if not all((s.get("translation") or "").strip() for s in st.session_state.segments):
             st.error("Translate the transcript first.")
@@ -96,7 +97,7 @@ if st.session_state.segments:
             try:
                 with st.spinner("Generating Burmese speech. First run downloads the TTS model..."):
                     dub = build_dub_track(st.session_state.segments, work / "exports" / "burmese_dub.wav",
-                        get_duration(video), work / "voices")
+                        get_duration(video), work / "voices", voice)
                 st.session_state.dub_path = str(dub)
                 st.audio(str(dub))
                 st.success("Burmese voice track generated.")
